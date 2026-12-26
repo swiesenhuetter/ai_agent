@@ -1,6 +1,5 @@
 import json
 import os
-from dotenv import load_dotenv
 from openai import OpenAI
 from openai.types.chat import (
     ChatCompletion,
@@ -10,20 +9,12 @@ from openai.types.chat import (
 
 from temperature import city_temperature
 from tools import tools
+from backends import PROVIDERS, initialize_provider_client, get_model_for_provider
 
 
-load_dotenv()
-
-client = OpenAI(
-    api_key=os.getenv("PROVIDER_API_KEY"),
-    base_url=os.getenv("PROVIDER_BASE_URL"),
-)
-
-
-def _create_completion(messages: list[ChatMsgParam]) -> ChatCompletion:
-    provider_model = os.getenv("PROVIDER_MODEL")
-    if provider_model is None:
-        raise RuntimeError("PROVIDER_MODEL is not configured")
+def _create_completion(provider: str, messages: list[ChatMsgParam]) -> ChatCompletion:
+    client = initialize_provider_client(provider)
+    provider_model = get_model_for_provider(client, provider)
 
     return client.chat.completions.create(
         model=provider_model,
@@ -49,9 +40,9 @@ def _handle_tool_call(tool_call: ChatCompletionMessageToolCallUnion) -> str:
     return f"The current temperature in {city} is {temperature}."
 
 
-def chat(messages: list[ChatMsgParam]) -> str | None:
+def chat(provider: str, messages: list[ChatMsgParam]) -> str | None:
     """Return the assistant's text or handle its first tool call."""
-    response = _create_completion(messages)
+    response = _create_completion(provider, messages)
     if not response.choices:
         return None
 
@@ -61,20 +52,44 @@ def chat(messages: list[ChatMsgParam]) -> str | None:
     return message.content
 
 
+def _select_provider(current_provider: str) -> str:
+    names = list(PROVIDERS)
+    print("Available providers:")
+    for i, name in enumerate(names, start=1):
+        marker = " (current)" if name == current_provider else ""
+        print(f"  {i}. {name}{marker}")
+
+    choice = input("Select number: ").strip()
+    if choice.isdigit() and 1 <= int(choice) <= len(names):
+        selected_provider = names[int(choice) - 1]
+        print(f"Switched to {selected_provider}")
+        return selected_provider
+
+    print("Invalid selection, keeping current.")
+    return current_provider
+
+
 if __name__ == "__main__":
     messages: list[ChatMsgParam] = [
         {"role": "system", "content": "You are helpful assistant."},
         {"role": "user", "content": "Introduce yourself in one sentence."},
     ]
+
+    current_provider = "local"  # Change to "deepseek" if you want to use the Deepseek provider
+
     while True:
         user_input = input("User: ")
         if user_input.lower() in ["exit", "quit"]:
             break
 
+        if user_input.strip() == "/model":
+            current_provider = _select_provider(current_provider)
+            continue
+
         messages.append({"role": "user", "content": user_input})
 
         while True:
-            chat_response = chat(messages)
+            chat_response = chat(current_provider, messages)
             if chat_response is not None:
                 print(f"Assistant: {chat_response}")
                 messages.append({"role": "assistant", "content": chat_response})
