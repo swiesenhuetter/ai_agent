@@ -47,11 +47,13 @@ python connect.py
 Type a message to chat. Enter `/model` to choose another configured provider,
 or `exit` or `quit` to leave.
 
-To ask about a PDF, provide its path in your message. Paths may be absolute or
-relative to the directory where the program is running. PyMuPDF extracts text
-locally; scanned/image-only PDFs do not produce extractable text. Extracted text
-is sent to the selected model backend as part of the conversation, so only use
-this feature with documents you are comfortable sharing with that backend.
+To ask about a PDF, place it in the local `data/` directory and provide its
+path relative to `data/` (or an absolute path within `data/`). Paths outside
+that directory, traversal paths, and symlink targets outside it are rejected.
+PyMuPDF extracts text locally; scanned/image-only PDFs do not produce
+extractable text. Extracted text is sent to the selected model backend as part
+of the conversation, so only use this feature with documents you are
+comfortable sharing with that backend.
 
 ## Project files
 

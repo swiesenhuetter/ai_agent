@@ -4,6 +4,7 @@ from openai.types.chat import (
     ChatCompletionMessageToolCallUnion,
     ChatCompletionToolUnionParam,
 )
+from pymupdf import FileDataError
 
 from pdf_reader import read_pdf
 from temperature import city_temperature
@@ -34,7 +35,7 @@ tools: list[ChatCompletionToolUnionParam] = [
                 "properties": {
                     "pdf_path": {
                         "type": "string",
-                        "description": "Path to the PDF file, relative to the current directory or absolute."
+                        "description": "Path inside the local data/ directory, relative to data/ or absolute."
                     }
                 },
                 "required": ["pdf_path"]
@@ -52,7 +53,13 @@ def execute_tool_call(tool_call: ChatCompletionMessageToolCallUnion) -> str:
     if function.name not in {"city_temperature", "read_pdf"}:
         return f"Tool '{function.name}' is not supported."
 
-    arguments = json.loads(function.arguments)
+    try:
+        arguments = json.loads(function.arguments)
+    except json.JSONDecodeError as error:
+        return f"Tool arguments are invalid JSON: {error.msg}"
+    if not isinstance(arguments, dict):
+        return "Tool arguments must be a JSON object."
+
     if function.name == "city_temperature":
         city = arguments.get("city")
         if not city:
@@ -64,4 +71,7 @@ def execute_tool_call(tool_call: ChatCompletionMessageToolCallUnion) -> str:
     pdf_path = arguments.get("pdf_path")
     if not isinstance(pdf_path, str) or not pdf_path.strip():
         return "A non-empty PDF path is required."
-    return read_pdf(pdf_path)
+    try:
+        return read_pdf(pdf_path)
+    except (OSError, ValueError, FileDataError) as error:
+        return f"Could not read PDF: {error}"
