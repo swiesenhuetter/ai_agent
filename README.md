@@ -1,8 +1,8 @@
 # AI Agent
 
 A small command-line chat assistant that can use either a hosted or a local
-OpenAI-compatible chat-completions backend. It also exposes a city-temperature
-function that the assistant can call when answering a question.
+OpenAI-compatible chat-completions backend. It can look up city temperatures
+and extract text from local PDFs when asked.
 
 ## Features
 
@@ -10,6 +10,8 @@ function that the assistant can call when answering a question.
 - Send chat messages to the selected backend using the OpenAI Python SDK.
 - Handle the `city_temperature` function call and fetch the current temperature for
   a city from wttr.in.
+- Read text from a local PDF using PyMuPDF, then pass the extracted text back to
+  the model so it can answer questions about the document.
 - Fetch current temperature by coordinates using Open-Meteo (available as a
   standalone helper).
 
@@ -21,7 +23,7 @@ function that the assistant can call when answering a question.
 Install the Python dependencies:
 
 ```bash
-python -m pip install openai python-dotenv requests
+python -m pip install -r requirements.txt
 ```
 
 ## Configuration
@@ -45,12 +47,20 @@ python connect.py
 Type a message to chat. Enter `/model` to choose another configured provider,
 or `exit` or `quit` to leave.
 
+To ask about a PDF, provide its path in your message. Paths may be absolute or
+relative to the directory where the program is running. PyMuPDF extracts text
+locally; scanned/image-only PDFs do not produce extractable text. Extracted text
+is sent to the selected model backend as part of the conversation, so only use
+this feature with documents you are comfortable sharing with that backend.
+
 ## Project files
 
 - `connect.py` — command-line chat loop, provider selection, chat requests,
-  and handling of the temperature tool call.
+  and handling of tool calls.
 - `backends.py` — provider settings, client initialization, and model lookup.
-- `tools.py` — the function schema provided to the model for city-temperature
-  lookups.
+- `tools.py` — function schemas provided to the model for city-temperature
+  lookups and PDF reading.
 - `temperature.py` — current-temperature helpers using wttr.in by city and
   Open-Meteo by coordinates.
+- `pdf_reader.py` — extracts page text from local PDF files using PyMuPDF.
+- `requirements.txt` — Python package dependencies.

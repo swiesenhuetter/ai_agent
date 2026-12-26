@@ -1,14 +1,13 @@
-import json
 import os
 from openai import OpenAI
 from openai.types.chat import (
+    ChatCompletionAssistantMessageParam,
     ChatCompletion,
     ChatCompletionMessageParam as ChatMsgParam,
-    ChatCompletionMessageToolCallUnion,
+    ChatCompletionMessageToolCallUnionParam,
 )
 
-from temperature import city_temperature
-from tools import tools
+from tools import execute_tool_call, tools
 from backends import PROVIDERS, initialize_provider_client, get_model_for_provider
 
 
@@ -24,32 +23,51 @@ def _create_completion(provider: str, messages: list[ChatMsgParam]) -> ChatCompl
     )
 
 
-def _handle_tool_call(tool_call: ChatCompletionMessageToolCallUnion) -> str:
-    if tool_call.type != "function":
-        return f"Tool '{tool_call.custom.name}' is not supported."
-
-    function = tool_call.function
-    if function.name != "city_temperature":
-        return f"Tool '{function.name}' is not supported."
-
-    city = json.loads(function.arguments).get("city")
-    if not city:
-        return "City name not provided."
-
-    temperature = city_temperature(city)
-    return f"The current temperature in {city} is {temperature}."
-
-
 def chat(provider: str, messages: list[ChatMsgParam]) -> str | None:
-    """Return the assistant's text or handle its first tool call."""
-    response = _create_completion(provider, messages)
-    if not response.choices:
-        return None
+    """Return the assistant's text, handling any requested tools first."""
+    conversation = list(messages)
+    while True:
+        response = _create_completion(provider, conversation)
+        if not response.choices:
+            return None
 
-    message = response.choices[0].message
-    if message.tool_calls:
-        return _handle_tool_call(message.tool_calls[0])
-    return message.content
+        message = response.choices[0].message
+        if not message.tool_calls:
+            return message.content
+
+        tool_call_params: list[ChatCompletionMessageToolCallUnionParam] = []
+        for tool_call in message.tool_calls:
+            if tool_call.type == "function":
+                tool_call_params.append({
+                    "id": tool_call.id,
+                    "type": "function",
+                    "function": {
+                        "name": tool_call.function.name,
+                        "arguments": tool_call.function.arguments,
+                    },
+                })
+            else:
+                tool_call_params.append({
+                    "id": tool_call.id,
+                    "type": "custom",
+                    "custom": {
+                        "name": tool_call.custom.name,
+                        "input": tool_call.custom.input,
+                    },
+                })
+
+        assistant_message: ChatCompletionAssistantMessageParam = {
+            "role": "assistant",
+            "content": message.content,
+            "tool_calls": tool_call_params,
+        }
+        conversation.append(assistant_message)
+        for tool_call in message.tool_calls:
+            conversation.append({
+                "role": "tool",
+                "tool_call_id": tool_call.id,
+                "content": execute_tool_call(tool_call),
+            })
 
 
 def _select_provider(current_provider: str) -> str:
