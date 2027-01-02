@@ -65,7 +65,10 @@ def execute_tool_call(tool_call: ChatCompletionMessageToolCallUnion) -> str:
         if not city:
             return "City name not provided."
 
-        temperature = city_temperature(city)
+        try:
+            temperature = city_temperature(city)
+        except (OSError, ValueError) as error:  # requests' exceptions are OSErrors
+            return f"Could not get temperature for {city}: {error}"
         return f"The current temperature in {city} is {temperature}."
 
     pdf_path = arguments.get("pdf_path")

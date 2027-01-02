@@ -106,19 +106,12 @@ if __name__ == "__main__":
 
         messages.append({"role": "user", "content": user_input})
 
-        while True:
-            chat_response = chat(current_provider, messages)
-            if chat_response is not None:
-                print(f"Assistant: {chat_response}")
-                messages.append({"role": "assistant", "content": chat_response})
-                break
-            else:
-                print("No response from the assistant.")
-
-            if chat_response is not None:
-                print(f"Assistant: {chat_response}")
-                messages.append({"role": "assistant", "content": chat_response})
-            else:
-                print("No response from the assistant.")
+        chat_response = chat(current_provider, messages)
+        if chat_response is not None:
+            print(f"Assistant: {chat_response}")
+            messages.append({"role": "assistant", "content": chat_response})
+        else:
+            print("No response from the assistant. Please try again.")
+            messages.pop()  # Drop the unanswered message so a retry isn't a duplicate
 
     print(messages)
