@@ -7,27 +7,50 @@ from openai.types.chat import (
     ChatCompletionMessageToolCallUnionParam,
 )
 
-from tools import execute_tool_call, tools
+from tools import SearchState, execute_tool_call, tools_for
 from backends import PROVIDERS, initialize_provider_client, get_model_for_provider
+from rag.index import client as ollama_client
 
 
-def _create_completion(provider: str, messages: list[ChatMsgParam]) -> ChatCompletion:
+def _create_completion(
+    provider: str, messages: list[ChatMsgParam], state: SearchState
+) -> ChatCompletion:
     client = initialize_provider_client(provider)
     provider_model = get_model_for_provider(client, provider)
 
     return client.chat.completions.create(
         model=provider_model,
         messages=messages,
-        tools=tools,
+        tools=tools_for(provider, state),
         stream=False,
+    )
+
+
+def _print_context(provider: str, response: ChatCompletion) -> None:
+    """Show how many tokens the last request used, and the limit if it is known."""
+    if response.usage is None:
+        return
+    limit = ""
+    if provider == "local":
+        try:
+            for model in ollama_client.ps().models:  # the models loaded right now
+                if model.model == PROVIDERS[provider]["model"] and model.context_length:
+                    limit = f" of {model.context_length:,}"
+        except Exception:  # only a display: never let it break the chat
+            pass
+    print(
+        f"  [context: {response.usage.total_tokens:,}{limit} tokens"
+        f" = {response.usage.prompt_tokens:,} read + {response.usage.completion_tokens:,} written]"
     )
 
 
 def chat(provider: str, messages: list[ChatMsgParam]) -> str | None:
     """Return the assistant's text, handling any requested tools first."""
     conversation = list(messages)
+    state = SearchState()  # new for every question
     while True:
-        response = _create_completion(provider, conversation)
+        response = _create_completion(provider, conversation, state)
+        _print_context(provider, response)
         if not response.choices:
             return None
 
@@ -66,7 +89,7 @@ def chat(provider: str, messages: list[ChatMsgParam]) -> str | None:
             conversation.append({
                 "role": "tool",
                 "tool_call_id": tool_call.id,
-                "content": execute_tool_call(tool_call),
+                "content": execute_tool_call(tool_call, provider, state),
             })
 
 
@@ -88,10 +111,11 @@ def _select_provider(current_provider: str) -> str:
 
 
 if __name__ == "__main__":
-    messages: list[ChatMsgParam] = [
+    start_messages: list[ChatMsgParam] = [
         {"role": "system", "content": "You are helpful assistant."},
         {"role": "user", "content": "Introduce yourself in one sentence."},
     ]
+    messages = list(start_messages)
 
     current_provider = "local"  # Change to "deepseek" if you want to use the Deepseek provider
 
@@ -101,7 +125,12 @@ if __name__ == "__main__":
             break
 
         if user_input.strip() == "/model":
+            previous_provider = current_provider
             current_provider = _select_provider(current_provider)
+            if current_provider != previous_provider:
+                # Earlier answers may quote local documents, so don't pass them on.
+                messages = list(start_messages)
+                print("Started a new conversation.")
             continue
 
         messages.append({"role": "user", "content": user_input})

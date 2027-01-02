@@ -17,9 +17,15 @@ from rag.index import DATABASE, embed
 
 class Result(NamedTuple):
     source: str
+    pages: str  # like "8" or "8-9", "" for files without pages
     text: str
     vector_rank: int  # 1 = closest in meaning
     keyword_rank: int | None  # 1 = best keyword match, None = no word in common
+
+    @property
+    def location(self) -> str:
+        """Where to find the text, like 'folder/file.pdf, page 8-9'."""
+        return f"{self.source}, page {self.pages}" if self.pages else self.source
 
 
 def simplify(text: str) -> str:
@@ -56,10 +62,10 @@ def rank_by_keyword(question: str, texts: list[str]) -> list[int]:
 def search(question: str, count: int = 5) -> list[Result]:
     """Return the `count` best chunks, combining both rankings."""
     database = sqlite3.connect(DATABASE)
-    rows = database.execute("SELECT source, text, vector FROM chunks").fetchall()
+    rows = database.execute("SELECT source, pages, text, vector FROM chunks").fetchall()
     database.close()
-    texts = [text for _, text, _ in rows]
-    vectors = np.array([np.frombuffer(vector, dtype=np.float32) for _, _, vector in rows])
+    texts = [text for _, _, text, _ in rows]
+    vectors = np.array([np.frombuffer(vector, dtype=np.float32) for _, _, _, vector in rows])
 
     by_vector = {row: rank for rank, row in enumerate(rank_by_vector(question, vectors), start=1)}
     by_keyword = {row: rank for rank, row in enumerate(rank_by_keyword(question, texts), start=1)}
@@ -72,7 +78,7 @@ def search(question: str, count: int = 5) -> list[Result]:
         return total
 
     best = sorted(by_vector, key=points, reverse=True)[:count]
-    return [Result(rows[i][0], rows[i][1], by_vector[i], by_keyword.get(i)) for i in best]
+    return [Result(*rows[i][:3], by_vector[i], by_keyword.get(i)) for i in best]
 
 
 def preview(text: str, question: str, line_count: int = 3) -> str:
@@ -95,7 +101,7 @@ if __name__ == "__main__":
         sys.exit('Usage: python -m rag.search "your question" [--full]')
 
     for number, result in enumerate(search(arguments[0]), start=1):
-        print(f"{number}. {result.source}")
+        print(f"{number}. {result.location}")
         print(f"   rank by meaning: {result.vector_rank}, by keyword: {result.keyword_rank or '-'}")
         print(result.text if full else preview(result.text, arguments[0]))
         print()

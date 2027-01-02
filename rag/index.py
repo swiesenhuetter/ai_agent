@@ -11,7 +11,7 @@ from ollama import Client
 
 from backends import PROVIDERS
 from pdf_reader import DATA_DIRECTORY
-from rag.chunking import read_text, split_text
+from rag.chunking import page_ranges, read_text, split_text
 
 # The documents in the knowledge base, relative to data/. Add more here.
 SOURCES = [
@@ -45,17 +45,19 @@ def build_index() -> None:
     rows = []
     for source in SOURCES:
         chunks = split_text(read_text(source))
+        pages = page_ranges(chunks)
         for start in range(0, len(chunks), BATCH_SIZE):
             batch = chunks[start : start + BATCH_SIZE]
-            for text, vector in zip(batch, embed(batch)):
-                rows.append((source, text, vector.tobytes()))
+            for page, text, vector in zip(pages[start:], batch, embed(batch)):
+                rows.append((source, page, text, vector.tobytes()))
         print(f"{len(chunks):>5} chunks embedded: {source}")
 
     database = sqlite3.connect(DATABASE)
     with database:  # all or nothing: an error keeps the old contents
-        database.execute("CREATE TABLE IF NOT EXISTS chunks (source TEXT, text TEXT, vector BLOB)")
-        database.execute("DELETE FROM chunks")
-        database.executemany("INSERT INTO chunks VALUES (?, ?, ?)", rows)
+        database.execute("BEGIN")
+        database.execute("DROP TABLE IF EXISTS chunks")
+        database.execute("CREATE TABLE chunks (source TEXT, pages TEXT, text TEXT, vector BLOB)")
+        database.executemany("INSERT INTO chunks VALUES (?, ?, ?, ?)", rows)
     database.close()
     print(f"{len(rows):>5} chunks stored in {DATABASE}")
 
