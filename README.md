@@ -117,3 +117,74 @@ long PDF may not fit into its context; use the knowledge base for those.
   Open-Meteo by coordinates.
 - `pdf_reader.py` — extracts page text from local PDF files using PyMuPDF.
 - `requirements.txt` — Python package dependencies.
+
+## Lab diary
+
+### 2027-01-02: From embedding experiment to a local RAG chat
+
+**Goal.** Ask questions about SECS/GEM documents in natural language, without
+sending them to a hosted provider, and learn how RAG works along the way.
+
+**Starting point.** The chat could only read one whole PDF at a time, and only if
+given the file name. SEMI E5 alone is roughly 100,000 tokens, far too much for
+the model's context. `knowledge.py` had shown that `bge-m3` can compare texts by
+meaning.
+
+#### What we built
+
+```
+once:      documents -> chunks -> vectors -> data/index.db
+question:  LLM picks search terms -> vector + keyword search -> 5 passages -> answer
+```
+
+| Step | Decision | Why |
+|---|---|---|
+| Chunking | Whole lines, about 1500 characters, 15% overlap | Works for any text. Splitting by heading gave 555 mostly tiny chunks; joining request/reply pairs would only work for SECS |
+| Storage | One SQLite file with text, page and vector | No database server needed; 631 chunks are searched directly with NumPy |
+| Search | Vector and keyword rankings combined (reciprocal rank fusion) | Embeddings find meaning but confuse codes |
+| Chat | Search as a tool the LLM can call repeatedly | It can try other words when the first search fails |
+| Privacy | Document tools only for the `local` provider | The standards must not reach the hosted provider |
+
+#### What we observed
+
+- **Codes need keyword search.** For "what is S2F22 for?", vector search alone had
+  no matching passage in the top 5. With keywords added, the right one came first.
+- **One background word can spoil a search.** A Linktest question found nothing in
+  SEMI E37 as long as it contained "SECS/GEM", because in our index that term
+  occurs only in the INSPHERE manuals. Without it, 4 of 5 results came from E37.
+- **It is easy to ask "the wrong way".** A plain search expects the user to know the
+  right term. This is why the LLM now chooses the search terms.
+- **The model alone knows little here.** Without documents, `qwen4` answered "I don't
+  know" to four of five test questions and partly invented the fifth. With
+  documents, three were right and one mostly right; the S2F22 answer had the right
+  purpose but invented message fields.
+- **Stricter rules helped, but not completely.** The invented fields did not return in
+  the retests, but small errors remained, including a wrong passage number.
+
+#### Performance (Ollama on Strix Halo, 128 GB unified memory)
+
+- Reading: about 1,100 tokens/s. Writing: about 50 tokens/s. Writing, including
+  the model's hidden thinking, usually takes most of the time.
+- Each search adds about 2,500 tokens. One question used 6 searches and filled 97%
+  of a 16,384-token context. We therefore limited it to 4 searches per question and
+  stopped sending passages twice.
+- The context limit was raised from 8,192 to 16,384 and then 32,768. At 16,384,
+  writing speed was unchanged and the model stayed fully on the GPU.
+- The first question after a pause is slow, because Ollama unloads models after
+  5 minutes.
+
+#### Lessons
+
+1. Look at the chunks and search results before blaming the LLM.
+2. Trust the source list printed by the program, not the model's own claims about
+   its sources. Check important values on the page shown.
+3. Keep questions that failed: they are the best test cases.
+4. The index does not update itself. Run `python -m rag.index` after every change.
+
+#### Open points
+
+- Collect about 10 real questions with known answers and measure the search.
+- Add more sources: SEMI E30, the other SEMI references, the `secsgem` Python code,
+  and the SecsToHost.Net API help (`.chm`, needs converting first).
+- Tables in PDFs lose their layout, and images are ignored.
+- Warn at chat start when documents are newer than the index.
